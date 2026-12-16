@@ -39,7 +39,7 @@ Usage: $(basename "$0") <options>
     -l, --mark-as-latest          Mark the created GitHub release as 'latest' (default: true)
         --packages-with-index     Upload chart packages directly into publishing branch
         --use-arm                 Use ARM64 binary (default: false)
-        --release-name-template   Go template for computing release names, using chart metadata (default "{{ .Name }}-{{ .Version }}")
+        --release-name-template   Go template for computing release names, using chart metadata
 EOF
 }
 
