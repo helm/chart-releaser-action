@@ -7,6 +7,17 @@ permissions: {}
 
 jobs:
 
+  test_explicit_charts:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate explicit chart processing
+        run: bash .github/scripts/test-explicit-charts.sh
+      - name: Validate replacement publishing modes
+        run: bash .github/scripts/test-replacement.sh
+
   test_chart_releaser_install_action:
     runs-on: ubuntu-latest
 
@@ -15,7 +26,9 @@ jobs:
 
     name: Install chart-releaser and test presence in path
     steps:
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - name: Test chart-releaser checksum verification
+      run: bash .github/scripts/test-install-checksum.sh
     - name: Install chart-releaser
       uses: ./
       with:
@@ -27,8 +40,8 @@ jobs:
         cr version
         CR_VERSION_OUTPUT=$(cr version 2>&1 /dev/null)
         ACTUAL_VERSION=$(echo "$CR_VERSION_OUTPUT" | grep GitVersion | rev | cut -d ' ' -f1 | rev)
-        if [[ $ACTUAL_VERSION != 'v1.7.0' ]]; then
-          echo 'should be v1.7.0'
+        if [[ $ACTUAL_VERSION != 'v1.10.1' ]]; then
+          echo 'should be v1.10.1'
           exit 1
         else
           exit 0
@@ -49,7 +62,7 @@ jobs:
 
     name: Install chart-releaser and run it
     steps:
-    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - name: Install chart-releaser
       uses: ./
       env:
@@ -60,3 +73,19 @@ jobs:
           echo 'should be clean'
           exit 1
         fi
+  test_chart_version_output:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    name: Validate chart_version output
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    - name: Install Helm for package fixtures
+      uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+      with:
+        version: v3.14.3
+    - name: Validate chart_version output
+      run: bash .github/scripts/test-chart-version-output.sh
+      shell: bash

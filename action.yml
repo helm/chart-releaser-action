@@ -20,9 +20,9 @@ branding:
   icon: anchor
 inputs:
   version:
-    description: "The chart-releaser version to use (default: v1.7.0)"
+    description: "The chart-releaser version to use (default: v1.10.1)"
     required: false
-    default: v1.7.0
+    default: v1.10.1
   config:
     description: "The relative path to the chart-releaser config file"
     required: false
@@ -30,6 +30,15 @@ inputs:
     description: The charts directory
     required: false
     default: charts
+  charts:
+    description: "Newline-separated chart directories to package without Git change detection. Takes precedence over charts_dir and match_tags; cannot be combined with skip_packaging."
+    required: false
+  ignore_paths:
+    description: "Optional newline-separated Bash glob patterns relative to each chart root to exclude from Git change detection. Empty by default."
+    required: false
+  package_path:
+    description: "Directory for chart packages, relative to the checkout (default: .cr-release-packages)"
+    required: false
   install_dir:
     description: "Where to install the cr tool"
     required: false
@@ -45,94 +54,173 @@ inputs:
   skip_upload:
     description: "Skip package upload"
     required: false
+  skip_release:
+    description: "Skip creating GitHub releases and updating the index. Charts are only packaged into package_path (default: .cr-release-packages) and pushed to oci_registry_url if set; CR_TOKEN is not required. Cannot be combined with packages_with_index."
+    required: false
+    default: "false"
   mark_as_latest:
     description: Mark the created GitHub release as 'latest'
     required: false
-    default: true
+    default: "true"
+  match_tags:
+    description: "The glob to use to filter Git tags (default: all tags)"
+    required: false
   packages_with_index:
     description: "Upload chart packages directly into publishing branch"
     required: false
-    default: false
+    default: "false"
   pages_branch:
     description: "Name of the branch to be used to push the index and artifacts. (default to: gh-pages but it is not set in the action it is a default value for the chart-releaser binary)"
     required: false
   release_name_template:
     description: "Go template for computing release names, using chart metadata"
     required: false
-
+  oci_registry_url:
+    description: "OCI registry URL (e.g. oci://ghcr.io/myorg/charts). When set, chart packages are pushed to this OCI registry using 'cr push'."
+    required: false
+  oci_username:
+    description: "Username for OCI registry authentication. Falls back to the local registry credential store (e.g. ~/.docker/config.json populated by helm/docker login) when unset."
+    required: false
+  oci_password:
+    description: "Password or token for OCI registry authentication. Falls back to the local registry credential store when unset."
+    required: false
 outputs:
   changed_charts:
     description: "A comma-separated list of charts that were released on this run. Will be an empty string if no updates were detected, will be unset if `--skip_packaging` is used: in the latter case your custom packaging step is responsible for setting its own outputs if you need them."
     value: ${{ steps.release.outputs.changed_charts }}
   chart_version:
-    description: "The version of the most recently generated charts; will be set even if no charts have been updated since the last run."
+    description: "The version of the most recently generated charts, as a comma-separated list of `<name>-<version>` entries."
     value: ${{ steps.release.outputs.chart_version }}
+  releases:
+    description: "A JSON array of processed charts with chart name, version, and release tag. Empty when no charts were detected; unset when skip_packaging is used."
+    value: ${{ steps.release.outputs.releases }}
 
 runs:
   using: composite
   steps:
     - id: release
       env:
-        RELEASE_NAME_TEMPLATE: ${{ inputs.release_name_template }}
+        release_name_template: ${{ inputs.release_name_template }}
+        charts_dir: ${{ inputs.charts_dir }}
+        charts: ${{ inputs.charts }}
+        ignore_paths: ${{ inputs.ignore_paths }}
+        package_path: ${{ inputs.package_path }}
+        config: ${{ inputs.config }}
+        install_dir: ${{ inputs.install_dir }}
+        install_only: ${{ inputs.install_only }}
+        mark_as_latest: ${{ inputs.mark_as_latest }}
+        match_tags: ${{ inputs.match_tags }}
+        oci_registry_url: ${{ inputs.oci_registry_url }}
+        oci_username: ${{ inputs.oci_username }}
+        oci_password: ${{ inputs.oci_password }}
+        packages_with_index: ${{ inputs.packages_with_index }}
+        pages_branch: ${{ inputs.pages_branch }}
+        skip_existing: ${{ inputs.skip_existing }}
+        skip_packaging: ${{ inputs.skip_packaging }}
+        skip_upload: ${{ inputs.skip_upload }}
+        skip_release: ${{ inputs.skip_release }}
+        version: ${{ inputs.version }}
       run: |
         owner=$(cut -d '/' -f 1 <<< "$GITHUB_REPOSITORY")
         repo=$(cut -d '/' -f 2 <<< "$GITHUB_REPOSITORY")
 
         args=(--owner "$owner" --repo "$repo")
-        args+=(--charts-dir "${{ inputs.charts_dir }}")
+        args+=(--charts-dir "$charts_dir")
 
-        if [[ -n "${{ inputs.version }}" ]]; then
-            args+=(--version "${{ inputs.version }}")
+        if [[ -n "$charts" ]]; then
+            args+=(--charts "$charts")
         fi
 
-        if [[ -n "${{ inputs.config }}" ]]; then
-            args+=(--config "${{ inputs.config }}")
+        if [[ -n "$ignore_paths" ]]; then
+            args+=(--ignore-paths "$ignore_paths")
         fi
 
-        if [[ -z "${{ inputs.install_dir }}" ]]; then
-          install="$RUNNER_TOOL_CACHE/cr/${{ inputs.version }}/$(uname -m)"
+        if [[ -n "$package_path" ]]; then
+            args+=(--package-path "$package_path")
+        fi
+
+        if [[ -n "$version" ]]; then
+            args+=(--version "$version")
+        fi
+
+        if [[ -n "$config" ]]; then
+            args+=(--config "$config")
+        fi
+
+        if [[ -z "$install_dir" ]]; then
+          install="$RUNNER_TOOL_CACHE/cr/$version/$(uname -m)"
           echo "$install" >> "$GITHUB_PATH"
           args+=(--install-dir "$install")
         else
-          echo ${{ inputs.install_dir }} >> "$GITHUB_PATH"
-          args+=(--install-dir "${{ inputs.install_dir }}")
+          echo "$install_dir" >> "$GITHUB_PATH"
+          args+=(--install-dir "$install_dir")
         fi
 
-        if [[ -n "${{ inputs.install_only }}" ]]; then
-            args+=(--install-only "${{ inputs.install_only }}")
+        if [[ -n "$install_only" ]]; then
+            args+=(--install-only "$install_only")
         fi
 
-        if [[ -n "${{ inputs.skip_packaging }}" ]]; then
-            args+=(--skip-packaging "${{ inputs.skip_packaging }}")
+        if [[ -n "$skip_packaging" ]]; then
+            args+=(--skip-packaging "$skip_packaging")
         fi
 
-        if [[ -n "${{ inputs.skip_existing }}" ]]; then
-            args+=(--skip-existing "${{ inputs.skip_existing }}")
+        if [[ -n "$skip_existing" ]]; then
+            args+=(--skip-existing "$skip_existing")
         fi
 
-        if [[ -n "${{ inputs.skip_upload }}" ]]; then
-            args+=(--skip-upload "${{ inputs.skip_upload }}")
+        if [[ -n "$skip_upload" ]]; then
+            args+=(--skip-upload "$skip_upload")
         fi
 
-        if [[ -n "${{ inputs.mark_as_latest }}" ]]; then
-            args+=(--mark-as-latest "${{ inputs.mark_as_latest }}")
+        if [[ -n "$skip_release" ]]; then
+            args+=(--skip-release "$skip_release")
         fi
 
-        if [[ -n "${{ inputs.packages_with_index }}" ]]; then
-            args+=(--packages-with-index "${{ inputs.packages_with_index }}")
+        if [[ -n "$mark_as_latest" ]]; then
+            args+=(--mark-as-latest "$mark_as_latest")
         fi
 
-        if [[ -n "${{ inputs.pages_branch }}" ]]; then
-            args+=(--pages-branch "${{ inputs.pages_branch }}")
+        if [[ -n "$match_tags" ]]; then
+            args+=(--match-tags "$match_tags")
         fi
         
         if [[ -n "${{ inputs.release_name_template }}" ]]; then
-            args+=(--release-name-template "${RELEASE_NAME_TEMPLATE}")
+            args+=(--release-name-template "$release_name_template")
         fi
-        if [ "${{ runner.arch }}" == "ARM64" ]; then
+
+        if [[ -n "$packages_with_index" ]]; then
+            args+=(--packages-with-index "$packages_with_index")
+        fi
+
+        if [[ -n "$pages_branch" ]]; then
+            args+=(--pages-branch "$pages_branch")
+        fi
+
+        if [[ -n "$oci_registry_url" ]]; then
+            args+=(--oci-registry-url "$oci_registry_url")
+        fi
+
+        if [[ -n "$oci_username" ]]; then
+            args+=(--oci-username "$oci_username")
+        fi
+
+        if [[ -n "$oci_password" ]]; then
+            args+=(--oci-password "$oci_password")
+        fi
+
+        if [ "$RUNNER_ARCH" == "ARM64" ]; then
             args+=(--use-arm "true")
         fi
-        "$GITHUB_ACTION_PATH/cr.sh" "${args[@]}"
+        echo "::add-matcher::$GITHUB_ACTION_PATH/.github/problem-matcher.json"
+        if "$GITHUB_ACTION_PATH/cr.sh" "${args[@]}"; then
+          cr_status=0
+        else
+          cr_status=$?
+        fi
+        echo "::remove-matcher owner=chart-releaser-action::"
+        if [[ "$cr_status" -ne 0 ]]; then
+          exit "$cr_status"
+        fi
 
         if [[ -f changed_charts.txt ]]; then
             cat changed_charts.txt >> "$GITHUB_OUTPUT"
@@ -140,5 +228,8 @@ runs:
         if [[ -f chart_version.txt ]]; then
             cat chart_version.txt >> "$GITHUB_OUTPUT"
         fi
-        rm -f changed_charts.txt chart_version.txt
+        if [[ -f releases.txt ]]; then
+            cat releases.txt >> "$GITHUB_OUTPUT"
+        fi
+        rm -f changed_charts.txt chart_version.txt releases.txt
       shell: bash
