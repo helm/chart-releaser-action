@@ -59,7 +59,6 @@ inputs:
   release_name_template:
     description: "Go template for computing release names, using chart metadata (default '{{ .Name }}-{{ .Version }}')"
     required: false
-    default: "{{ .Name }}-{{ .Version }}"
 
 outputs:
   changed_charts:
@@ -73,6 +72,8 @@ runs:
   using: composite
   steps:
     - id: release
+      env:
+        RELEASE_NAME_TEMPLATE: ${{ inputs.release_name_template }}
       run: |
         owner=$(cut -d '/' -f 1 <<< "$GITHUB_REPOSITORY")
         repo=$(cut -d '/' -f 2 <<< "$GITHUB_REPOSITORY")
@@ -126,7 +127,7 @@ runs:
         fi
         
         if [[ -n "${{ inputs.release_name_template }}" ]]; then
-            args+=(--release-name-template "${{ inputs.release_name_template }}")
+            args+=(--release-name-template "${RELEASE_NAME_TEMPLATE}")
         fi
         if [ "${{ runner.arch }}" == "ARM64" ]; then
             args+=(--use-arm "true")
