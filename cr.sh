@@ -47,6 +47,7 @@ Usage: $(basename "$0") <options>
         --oci-username            Username for OCI registry authentication (falls back to local registry credential store)
         --oci-password            Password/token for OCI registry authentication (falls back to local registry credential store)
         --use-arm                 Use ARM64 binary (default: false)
+        --release-name-template   Go template for computing release names, using chart metadata
 EOF
 }
 
@@ -73,6 +74,7 @@ main() {
   local oci_username=
   local oci_password=
   local use_arm=false
+  local release_name_template=
 
   parse_command_line "$@"
 
@@ -342,6 +344,12 @@ parse_command_line() {
     --use-arm)
       if [[ -n "${2:-}" ]]; then
           use_arm="$2"
+          shift
+      fi
+      ;;
+    --release-name-template)
+      if [[ -n "${2:-}" ]]; then
+          release_name_template="$2"
           shift
       fi
       ;;
@@ -682,6 +690,9 @@ release_charts() {
   if [[ -n "$pages_branch" ]]; then
     args+=(--pages-branch "$pages_branch")
   fi
+  if [[ -n "$release_name_template" ]]; then
+    args+=(--release-name-template "$release_name_template")
+  fi
 
   echo 'Releasing charts...'
   cr upload "${args[@]}"
@@ -726,7 +737,9 @@ update_index() {
   if [[ -n "$pages_branch" ]]; then
     args+=(--pages-branch "$pages_branch")
   fi
-
+  if [[ -n "$release_name_template" ]]; then
+    args+=(--release-name-template "$release_name_template")
+  fi
   echo 'Updating charts repo index...'
   cr index "${args[@]}"
 }

@@ -72,6 +72,9 @@ inputs:
   pages_branch:
     description: "Name of the branch to be used to push the index and artifacts. (default to: gh-pages but it is not set in the action it is a default value for the chart-releaser binary)"
     required: false
+  release_name_template:
+    description: "Go template for computing release names, using chart metadata"
+    required: false
   oci_registry_url:
     description: "OCI registry URL (e.g. oci://ghcr.io/myorg/charts). When set, chart packages are pushed to this OCI registry using 'cr push'."
     required: false
@@ -97,6 +100,7 @@ runs:
   steps:
     - id: release
       env:
+        release_name_template: ${{ inputs.release_name_template }}
         charts_dir: ${{ inputs.charts_dir }}
         charts: ${{ inputs.charts }}
         ignore_paths: ${{ inputs.ignore_paths }}
@@ -178,6 +182,10 @@ runs:
 
         if [[ -n "$match_tags" ]]; then
             args+=(--match-tags "$match_tags")
+        fi
+        
+        if [[ -n "${{ inputs.release_name_template }}" ]]; then
+            args+=(--release-name-template "$release_name_template")
         fi
 
         if [[ -n "$packages_with_index" ]]; then
