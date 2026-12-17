@@ -53,6 +53,11 @@ If publishing fails with `fatal: could not read Username for 'https://github.com
 
 Errors reported by chart-releaser or the action are surfaced as GitHub Actions annotations. The matcher highlights the error text but does not map it to a specific chart source line.
 
+Automatic discovery compares the checkout with the latest matching tag
+reachable from its parent. Use `fetch-depth: 0` with `actions/checkout` to
+include that history. If the checkout is shallow, the action fetches the
+missing history before looking up the tag.
+
 ### Explicit chart processing
 
 Supply chart directories to package selected charts even when Git reports no changes, such as in a manually triggered workflow:
