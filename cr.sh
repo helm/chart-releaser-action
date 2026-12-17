@@ -438,7 +438,12 @@ install_chart_releaser() {
 }
 
 lookup_latest_tag() {
-  git fetch --tags >/dev/null 2>&1
+  # Tags alone do not connect a shallow checkout to earlier releases.
+  local fetch_args=(--tags)
+  if [[ "$(git rev-parse --is-shallow-repository)" == true ]]; then
+    fetch_args+=(--unshallow)
+  fi
+  git fetch "${fetch_args[@]}" || return 1
 
   args=("describe" "--tags" "--abbrev=0")
   if [ -n "$match_tags" ]; then
@@ -875,4 +880,6 @@ ensure_pages_branch() {
   git fetch --no-tags "$remote" "+$branch_ref:$remote_branch_ref"
 }
 
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  main "$@"
+fi
