@@ -17,6 +17,8 @@ jobs:
         run: bash .github/scripts/test-explicit-charts.sh
       - name: Validate replacement publishing modes
         run: bash .github/scripts/test-replacement.sh
+      - name: Validate existing release package reuse
+        run: bash .github/scripts/test-skip-existing-reuse.sh
 
   test_chart_releaser_install_action:
     runs-on: ubuntu-latest
