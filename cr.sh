@@ -567,6 +567,10 @@ package_chart() {
     return 1
   fi
 
+  if [[ -n "$skip_existing" && "$skip_release" != true && "$packages_with_index" != true ]]; then
+    reuse_released_package "$packaged_chart_name" "$packaged_chart_version" "$tmp_dir" || return 1
+  fi
+
   cp -f "${packages[0]}" "$package_path/" || return 1
   if [[ -f "${packages[0]}.prov" ]]; then
     cp -f "${packages[0]}.prov" "$package_path/" || return 1
@@ -615,6 +619,89 @@ prepare_package_path() {
       return 1
       ;;
   esac
+}
+
+lookup_release_name() {
+  local name="$1"
+  local version="$2"
+  local template="${CR_RELEASE_NAME_TEMPLATE:-}"
+  if [[ -z "$template" ]]; then
+    template=$(read_config_value release-name-template) || return 1
+  fi
+  template=${template:-'{{ .Name }}-{{ .Version }}'}
+
+  local release_name
+  release_name=$(sed -E \
+    -e "s/\{\{-?[[:space:]]*\.Name[[:space:]]*-?\}\}/$name/g" \
+    -e "s/\{\{-?[[:space:]]*\.Version[[:space:]]*-?\}\}/$version/g" <<<"$template") || return 1
+  if [[ "$release_name" == *"{{"* ]]; then
+    return 2
+  fi
+  printf '%s' "$release_name"
+}
+
+reuse_released_package() {
+  local name="$1"
+  local version="$2"
+  local tmp_dir="$3"
+  local package="$name-$version.tgz"
+
+  case "${CR_REPLACE_EXISTING:-false}" in
+  1 | t | T | true | TRUE | True) return 0 ;;
+  esac
+
+  local release_name status
+  release_name=$(lookup_release_name "$name" "$version") || status=$?
+  if [[ "${status:-0}" -eq 2 ]]; then
+    echo "WARNING: Unable to resolve the release name template for '$name-$version'; existing release packages are not reused." >&2
+    return 0
+  elif [[ "${status:-0}" -ne 0 ]]; then
+    return 1
+  fi
+
+  local api_url="${GITHUB_API_URL:-https://api.github.com}"
+  local auth_header="Authorization: Bearer $CR_TOKEN"
+  local release_path response http_code
+  release_path=$(jq -rn --arg name "$release_name" '$name | @uri') || return 1
+  if ! response=$(curl -sSL -w '\n%{http_code}' \
+    -H "$auth_header" \
+    -H 'Accept: application/vnd.github+json' \
+    "$api_url/repos/$owner/$repo/releases/tags/$release_path"); then
+    echo "ERROR: Failed to look up release '$release_name'." >&2
+    return 1
+  fi
+  http_code="${response##*$'\n'}"
+  response="${response%$'\n'*}"
+  if [[ "$http_code" == 404 ]]; then
+    return 0
+  elif [[ "$http_code" != 200 ]]; then
+    echo "ERROR: Failed to look up release '$release_name' (HTTP $http_code)." >&2
+    return 1
+  fi
+
+  local package_asset prov_asset
+  package_asset=$(jq -r --arg name "$package" '.assets[]? | select(.name == $name) | .id' <<<"$response") || return 1
+  prov_asset=$(jq -r --arg name "$package.prov" '.assets[]? | select(.name == $name) | .id' <<<"$response") || return 1
+  if [[ -z "$package_asset" ]]; then
+    echo "WARNING: Release '$release_name' exists without '$package'; using the new package." >&2
+    return 0
+  fi
+
+  echo "Reusing '$package' from existing release '$release_name'..."
+  rm -f "$tmp_dir/$package" "$tmp_dir/$package.prov" || return 1
+  local asset target
+  for asset in "$package_asset:$package" "$prov_asset:$package.prov"; do
+    target="${asset#*:}"
+    [[ -n "${asset%%:*}" ]] || continue
+    if ! curl -fsSL \
+      -H "$auth_header" \
+      -H 'Accept: application/octet-stream' \
+      -o "$tmp_dir/$target" \
+      "$api_url/repos/$owner/$repo/releases/assets/${asset%%:*}"; then
+      echo "ERROR: Failed to download '$target' from release '$release_name'." >&2
+      return 1
+    fi
+  done
 }
 
 lookup_packaged_chart_metadata() {

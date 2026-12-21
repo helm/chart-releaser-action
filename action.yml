@@ -49,7 +49,7 @@ inputs:
     description: "Skip the packaging option (do your custom packaging before running this action)"
     required: false
   skip_existing:
-    description: "Skip package upload if release exists"
+    description: "Skip package upload if release exists, reusing the package already attached to that release"
     required: false
   skip_upload:
     description: "Skip package upload"
